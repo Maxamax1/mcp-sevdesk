@@ -70,6 +70,19 @@ const cases = [
   ['create_invoice_from_order', { orderId: 1 }, 'POST', '/Invoice/Factory/createInvoiceFromOrder'],
   ['list_units', {}, 'GET', '/Unity'],
   ['list_users', {}, 'GET', '/SevUser'],
+  ['approve_voucher', { voucherId: 1 }, 'POST', '/Voucher/Factory/saveVoucher'],
+  ['complete_voucher', {
+    voucherId: 1,
+    supplierName: 'Fixture Lieferant',
+    positions: [{ accountDatevId: 1, amount: 119, taxRate: 19 }],
+  }, 'POST', '/Voucher/Factory/saveVoucher'],
+  ['create_voucher', {
+    supplierName: 'Fixture Lieferant',
+    positions: [{ accountDatevId: 1, amount: 119, taxRate: 19 }],
+  }, 'POST', '/Voucher/Factory/saveVoucher'],
+  ['list_booking_accounts', { kind: 'expense' }, 'GET', '/ReceiptGuidance/forExpense'],
+  ['list_open_transactions', { checkAccountId: 1 }, 'GET', '/CheckAccountTransaction'],
+  ['voucher_worklist', { status: '50', limit: 5 }, 'GET', '/Voucher'],
 ];
 
 test('all tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
@@ -86,6 +99,7 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
   assert.equal(schema('create_invoice').properties.positions.type, 'array');
   assert.equal(schema('create_invoice').properties.positions.items.type, 'object');
   assert.ok(schema('create_order').properties.orderType.description);
+  assert.deepEqual(schema('list_booking_accounts').properties.kind.enum, ['expense', 'revenue', 'all']);
   for (const [name, args, method, path] of cases) {
     const response = await client.callTool({ name, arguments: args });
     assert.ok(!response.isError, name + ': ' + JSON.stringify(response));
@@ -95,6 +109,15 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
       assert.equal(result.order.path, '/Order/1', name);
       assert.equal(result.positions.method, 'GET', name);
       assert.equal(result.positions.path, '/Order/1/getPositions', name);
+      continue;
+    }
+    if (name === 'list_booking_accounts' || name === 'voucher_worklist' || name === 'list_open_transactions') {
+      assert.ok(Array.isArray(result), name);
+      continue;
+    }
+    if (name === 'complete_voucher' || name === 'approve_voucher') {
+      assert.equal(result.ergebnis, name === 'approve_voucher' ? 'freigegeben' : 'gespeichert', name);
+      assert.equal(result.beleg.id, 1, name);
       continue;
     }
     assert.equal(result.method, method, name);
@@ -121,6 +144,11 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
     }
     if (name === 'create_invoice_from_order') {
       assert.deepEqual(result.body.order, { id: 1, objectName: 'Order' });
+    }
+    if (name === 'create_voucher') {
+      assert.equal(result.body.voucher.objectName, 'Voucher');
+      assert.equal(result.body.voucherPosSave.length, 1);
+      assert.equal(result.body.voucherPosSave[0].accountDatev.id, 1);
     }
   }
 });

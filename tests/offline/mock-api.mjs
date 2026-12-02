@@ -2,16 +2,76 @@ import assert from 'node:assert/strict';
 
 let count = 0;
 // Every request is intercepted before any network access or accounting action.
-globalThis.fetch = async input => {
-  const request = input instanceof Request ? input : new Request(input);
+globalThis.fetch = async (input, init) => {
+  const request = input instanceof Request ? input : new Request(input, init);
   const url = new URL(request.url);
   assert.equal(url.origin, 'https://my.sevdesk.de');
   assert.ok(url.pathname.startsWith('/api/v1/'));
   assert.equal(request.headers.get('Authorization'), 'synthetic-token');
   const bodyText = await request.text();
-  const data = { method: request.method, path: url.pathname.slice('/api/v1'.length), query: Object.fromEntries(url.searchParams), body: bodyText ? JSON.parse(bodyText) : null, count: ++count };
+  let body = null;
+  if (bodyText) {
+    try {
+      body = JSON.parse(bodyText);
+    } catch {
+      body = '[non-json]';
+    }
+  }
+  const path = url.pathname.slice('/api/v1'.length);
+  const data = {
+    method: request.method,
+    path,
+    query: Object.fromEntries(url.searchParams),
+    body,
+    count: ++count,
+  };
   if (url.pathname.endsWith('/Contact/999')) {
     return Response.json({ message: 'Synthetic provider error' }, { status: 400 });
+  }
+  // Fixtures for bookkeeping tools that expect sevdesk `objects` envelopes
+  if (/^\/Voucher\/\d+$/.test(path) && request.method === 'GET') {
+    return Response.json({
+      ...data,
+      objects: [
+        {
+          id: Number(path.split('/')[2]),
+          status: 50,
+          sumGross: 119,
+          sumNet: 100,
+          voucherDate: '2026-01-01T00:00:00+01:00',
+          creditDebit: 'C',
+          currency: 'EUR',
+          taxRule: { id: 9 },
+          supplierName: 'Fixture Lieferant',
+          description: 'RE-1',
+          document: { id: 1 },
+        },
+      ],
+    });
+  }
+  if (path === '/VoucherPos' && request.method === 'GET') {
+    return Response.json({
+      ...data,
+      objects: [
+        {
+          id: 1,
+          objectName: 'VoucherPos',
+          taxRate: 19,
+          sumGross: 119,
+          comment: 'Pos',
+          accountDatev: { id: 1 },
+        },
+      ],
+    });
+  }
+  if (path.startsWith('/ReceiptGuidance/')) {
+    return Response.json({ ...data, objects: [] });
+  }
+  if (path === '/Voucher' && request.method === 'GET') {
+    return Response.json({ ...data, objects: [] });
+  }
+  if (path === '/Voucher/Factory/uploadTempFile' && request.method === 'POST') {
+    return Response.json({ ...data, objects: { filename: 'temp-fixture.pdf' } });
   }
   return Response.json(data);
 };

@@ -6,7 +6,7 @@ export const voucherTools = {
     description: "List all vouchers (receipts/expenses) from sevdesk",
     inputSchema: z.object({
       status: z.enum(["50", "100", "1000"]).optional().describe("Voucher status: 50=Draft, 100=Unpaid, 1000=Paid"),
-      creditDebit: z.enum(["C", "D"]).optional().describe("C=Credit (income), D=Debit (expense)"),
+      creditDebit: z.enum(["C", "D"]).optional().describe("C = Ausgabe/Eingangsrechnung, D = Einnahme"),
       descriptionLike: z.string().optional().describe("Filter by description (partial match)"),
       startDate: z.string().optional().describe("Filter by start date (Unix timestamp)"),
       endDate: z.string().optional().describe("Filter by end date (Unix timestamp)"),
@@ -127,7 +127,7 @@ export const voucherTools = {
       voucherId: z.number().describe("The ID of the voucher"),
       fileName: z.string().describe("Name of the file"),
       base64Content: z.string().describe("Base64 encoded file content"),
-      creditDebit: z.enum(["C", "D"]).optional().describe("C=Credit, D=Debit. Default: D"),
+      creditDebit: z.enum(["C", "D"]).optional().describe("C = Ausgabe/Eingangsrechnung, D = Einnahme"),
     }),
     handler: async (client: SevdeskClient, params: {
       voucherId: number;

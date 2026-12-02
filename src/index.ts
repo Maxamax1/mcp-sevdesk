@@ -18,6 +18,7 @@ import {
   partTools,
   tagTools,
   documentTools,
+  bookkeepingTools,
 } from "./tools/index.js";
 
 // Combine all tools
@@ -29,6 +30,7 @@ const allTools = {
   ...partTools,
   ...tagTools,
   ...documentTools,
+  ...bookkeepingTools,
 };
 
 type ToolName = keyof typeof allTools;
