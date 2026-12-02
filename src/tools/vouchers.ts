@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SevdeskClient } from "../client.js";
+import { resolveFileBytes } from "../client.js";
 
 export const voucherTools = {
   list_vouchers: {
@@ -122,29 +123,100 @@ export const voucherTools = {
   },
 
   upload_voucher_file: {
-    description: "Upload a file (receipt image/PDF) for a voucher",
+    description:
+      "PDF/Bild/XML für einen Beleg hochladen (multipart). Mit voucherId wird die Datei an den Entwurf angehängt; ohne voucherId nur Temp-Upload (internal filename für create_voucher/complete_voucher). Entweder base64Content oder filePath angeben.",
     inputSchema: z.object({
-      voucherId: z.number().describe("The ID of the voucher"),
-      fileName: z.string().describe("Name of the file"),
-      base64Content: z.string().describe("Base64 encoded file content"),
-      creditDebit: z.enum(["C", "D"]).optional().describe("C = Ausgabe/Eingangsrechnung, D = Einnahme"),
+      voucherId: z
+        .number()
+        .optional()
+        .describe("ID eines Beleg-Entwurfs – Datei wird direkt angehängt. Leer = nur Temp-Upload"),
+      fileName: z
+        .string()
+        .optional()
+        .describe("Dateiname inkl. Endung, z. B. rechnung.pdf (bei filePath optional)"),
+      base64Content: z
+        .string()
+        .optional()
+        .describe("Dateiinhalt als Base64 (ohne data:-Prefix)"),
+      filePath: z
+        .string()
+        .optional()
+        .describe("Lokaler Pfad zur Datei (Alternative zu base64Content)"),
     }),
-    handler: async (client: SevdeskClient, params: {
-      voucherId: number;
-      fileName: string;
-      base64Content: string;
-      creditDebit?: "C" | "D";
-    }) => {
-      const { data, error } = await client.POST("/Voucher/Factory/uploadTempFile", {
-        body: {
-          content: params.base64Content,
-          filename: params.fileName,
-          base64: true,
-          creditDebit: params.creditDebit ?? "D",
-        } as any,
+    handler: async (
+      client: SevdeskClient,
+      params: {
+        voucherId?: number;
+        fileName?: string;
+        base64Content?: string;
+        filePath?: string;
+      },
+    ) => {
+      const { bytes, fileName } = await resolveFileBytes(params);
+      const uploaded = await client.uploadTempFile(fileName, bytes);
+
+      if (params.voucherId === undefined) {
+        return {
+          ergebnis: "hochgeladen",
+          filename: uploaded.filename,
+          pages: uploaded.pages,
+          mimeType: uploaded.originMimeType ?? uploaded.mimeType,
+          hinweis:
+            "Temp-Datei. Als filename an create_voucher / complete_voucher übergeben, oder voucherId setzen zum direkten Anhängen.",
+        };
+      }
+
+      const voucherRes = await client.GET("/Voucher/{voucherId}", {
+        params: { path: { voucherId: params.voucherId } },
+      });
+      if (voucherRes.error) throw new Error(JSON.stringify(voucherRes.error));
+      const existing = (voucherRes.data as any)?.objects?.[0] ?? (voucherRes.data as any)?.objects;
+      if (!existing) throw new Error(`Beleg ${params.voucherId} nicht gefunden`);
+      if (String(existing.status) !== "50") {
+        throw new Error(
+          `Beleg ${params.voucherId} ist kein Entwurf (Status ${existing.status}) – Dateien nur an Entwürfe anhängbar`,
+        );
+      }
+
+      // Attribute order matters: voucherPosDelete before filename
+      const body = {
+        voucher: {
+          id: Number(existing.id),
+          objectName: "Voucher",
+          mapAll: true,
+          voucherDate: existing.voucherDate,
+          deliveryDate: existing.deliveryDate ?? existing.voucherDate,
+          paymentDeadline: existing.paymentDeadline ?? null,
+          supplier: existing.supplier ?? null,
+          supplierName: existing.supplierName ?? existing.supplierNameAtSave ?? null,
+          description: existing.description ?? null,
+          status: 50,
+          taxRule: existing.taxRule
+            ? { id: String(existing.taxRule.id ?? existing.taxRule), objectName: "TaxRule" }
+            : { id: "9", objectName: "TaxRule" },
+          creditDebit: existing.creditDebit ?? "C",
+          voucherType: existing.voucherType ?? "VOU",
+          currency: existing.currency ?? "EUR",
+          document: existing.document ?? null,
+        },
+        voucherPosSave: null,
+        voucherPosDelete: null,
+        filename: uploaded.filename,
+      };
+
+      const { data, error } = await client.POST("/Voucher/Factory/saveVoucher", {
+        body: body as any,
       });
       if (error) throw new Error(JSON.stringify(error));
-      return data;
+
+      return {
+        ergebnis: "angehängt",
+        voucherId: params.voucherId,
+        filename: uploaded.filename,
+        pages: uploaded.pages,
+        mimeType: uploaded.originMimeType ?? uploaded.mimeType,
+        raw: data,
+      };
     },
   },
 };

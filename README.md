@@ -6,7 +6,7 @@ Ein MCP (Model Context Protocol) Server für die sevdesk API. Ermöglicht die In
 
 - **Kontakte**: Erstellen, lesen, aktualisieren und löschen von Kontakten (Kunden, Lieferanten, Partner)
 - **Rechnungen**: Auflisten, abrufen, als PDF exportieren, per E-Mail versenden, buchen und stornieren
-- **Belege (Voucher)**: Verwalten von Eingangsrechnungen und Ausgaben
+- **Belege (Voucher)**: Verwalten von Eingangsrechnungen und Ausgaben, inkl. PDF-/Bild-Upload per API
 - **Bankkonten**: Verwalten von Bankkonten und Transaktionen
 - **Artikel**: Verwalten von Produkten und Dienstleistungen
 
@@ -99,7 +99,12 @@ SEVDESK_API_TOKEN="dein-token" npm start
 | `get_voucher` | Einzelnen Beleg abrufen |
 | `book_voucher` | Beleg als bezahlt buchen |
 | `get_voucher_positions` | Belegpositionen abrufen |
-| `upload_voucher_file` | Belegdatei hochladen |
+| `upload_voucher_file` | PDF/Bild/XML hochladen (multipart); optional an Entwurf anhängen |
+| `create_voucher` | Neuen Beleg anlegen, optional mit Datei (`fileBase64` oder `filePath`) |
+| `complete_voucher` | Entwurf vervollständigen, optional Datei anhängen |
+| `approve_voucher` | Entwurf freigeben |
+| `voucher_worklist` | Entwürfe/offene Belege kompakt auflisten |
+| `list_booking_accounts` | Buchungskonten inkl. Steuerregeln |
 
 ### Bankkonten
 

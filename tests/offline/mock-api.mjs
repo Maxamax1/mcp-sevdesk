@@ -8,13 +8,20 @@ globalThis.fetch = async (input, init) => {
   assert.equal(url.origin, 'https://my.sevdesk.de');
   assert.ok(url.pathname.startsWith('/api/v1/'));
   assert.equal(request.headers.get('Authorization'), 'synthetic-token');
-  const bodyText = await request.text();
+  const contentType = request.headers.get('content-type') ?? '';
   let body = null;
-  if (bodyText) {
-    try {
-      body = JSON.parse(bodyText);
-    } catch {
-      body = '[non-json]';
+  if (contentType.includes('multipart/form-data')) {
+    // Multipart body (voucher PDF upload) – consume without JSON parsing
+    await request.arrayBuffer();
+    body = '[multipart]';
+  } else {
+    const bodyText = await request.text();
+    if (bodyText) {
+      try {
+        body = JSON.parse(bodyText);
+      } catch {
+        body = '[non-json]';
+      }
     }
   }
   const path = url.pathname.slice('/api/v1'.length);

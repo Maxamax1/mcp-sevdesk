@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SevdeskClient } from "../client.js";
+import { resolveFileBytes, sevdeskRequest, sevdeskUploadTempFile } from "../client.js";
 
 /**
  * Belegbuchhaltung (sevdesk-Update 2.0):
@@ -12,8 +13,6 @@ import type { SevdeskClient } from "../client.js";
  * Konvention in sevdesk: creditDebit "C" = Ausgabe/Eingangsrechnung, "D" = Einnahme.
  */
 
-const BASE_URL = "https://my.sevdesk.de/api/v1";
-
 function token(): string {
   const t = process.env.SEVDESK_API_TOKEN;
   if (!t) throw new Error("SEVDESK_API_TOKEN fehlt");
@@ -25,24 +24,7 @@ async function sev(
   path: string,
   opts: { query?: Record<string, string | number | boolean | undefined>; body?: unknown } = {},
 ): Promise<any> {
-  const url = new URL(BASE_URL + path);
-  for (const [k, v] of Object.entries(opts.query ?? {})) {
-    if (v !== undefined) url.searchParams.set(k, String(v));
-  }
-  const res = await fetch(url, {
-    method,
-    headers: { Authorization: token(), "Content-Type": "application/json", Accept: "application/json" },
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  });
-  const text = await res.text();
-  let json: any;
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    json = { raw: text };
-  }
-  if (!res.ok) throw new Error(`sevdesk ${method} ${path} -> HTTP ${res.status}: ${text.slice(0, 1500)}`);
-  return json;
+  return sevdeskRequest(token(), method, path, opts);
 }
 
 /** YYYY-MM-DD → dd.mm.yyyy (Format, das sevdesk für Belege dokumentiert). */
@@ -185,22 +167,26 @@ function compactVoucher(v: any, pos: any[] = []) {
   };
 }
 
-async function uploadTempFile(fileName: string, base64: string): Promise<string> {
-  const form = new FormData();
-  const bytes = Buffer.from(base64, "base64");
-  const type = fileName.toLowerCase().endsWith(".xml") ? "application/xml" : fileName.toLowerCase().match(/\.(jpe?g)$/) ? "image/jpeg" : fileName.toLowerCase().endsWith(".png") ? "image/png" : "application/pdf";
-  form.append("file", new Blob([bytes], { type }), fileName);
-  const res = await fetch(BASE_URL + "/Voucher/Factory/uploadTempFile", {
-    method: "POST",
-    headers: { Authorization: token(), Accept: "application/json" },
-    body: form,
+async function uploadOptionalFile(p: {
+  fileName?: string;
+  fileBase64?: string;
+  filePath?: string;
+}): Promise<string | undefined> {
+  if (!p.fileBase64 && !p.filePath) return undefined;
+  const { bytes, fileName } = await resolveFileBytes({
+    fileName: p.fileName,
+    base64Content: p.fileBase64,
+    filePath: p.filePath,
   });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Upload fehlgeschlagen: HTTP ${res.status}: ${text.slice(0, 800)}`);
-  const filename = JSON.parse(text)?.objects?.filename;
-  if (!filename) throw new Error(`Upload ohne Dateiname: ${text.slice(0, 500)}`);
-  return filename;
+  const uploaded = await sevdeskUploadTempFile(token(), fileName, bytes);
+  return uploaded.filename;
 }
+
+const fileFields = {
+  fileName: z.string().optional().describe("Dateiname der Belegdatei, z. B. rechnung.pdf"),
+  fileBase64: z.string().optional().describe("Belegdatei als Base64 (PDF/Bild/XML, ohne data:-Prefix)"),
+  filePath: z.string().optional().describe("Lokaler Pfad zur Belegdatei (Alternative zu fileBase64)"),
+};
 
 // ---------- Tools ----------
 
@@ -251,19 +237,23 @@ export const bookkeepingTools = {
 
   complete_voucher: {
     description:
-      "Bestehenden Beleg (z. B. Entwurf aus dem Mail-Import) vervollständigen: Lieferant, Datum, Belegnummer, Steuerregel und Positionen mit Buchungskonto. Bleibt ENTWURF, außer finalize=true. Die Belegdatei bleibt erhalten.",
+      "Bestehenden Beleg (z. B. Entwurf aus dem Mail-Import) vervollständigen: Lieferant, Datum, Belegnummer, Steuerregel und Positionen mit Buchungskonto. Optional PDF/Bild per fileBase64 oder filePath anhängen. Bleibt ENTWURF, außer finalize=true.",
     inputSchema: z.object({
       voucherId: z.number().describe("ID des Belegs"),
       ...voucherFields,
+      ...fileFields,
       finalize: z.boolean().optional().describe("true = direkt freigeben (Status offen). Standard false = Entwurf"),
     }),
     handler: async (_c: SevdeskClient, p: any) => {
       const { v, pos } = await loadVoucher(p.voucherId);
       if (String(v.status) !== "50") throw new Error(`Beleg ${p.voucherId} ist kein Entwurf (Status ${v.status}) – nur Entwürfe werden geändert`);
+      const filename = await uploadOptionalFile(p);
+      // Attribute order matters: voucherPosDelete before filename
       const body: any = {
         voucher: voucherObject(v, p, p.finalize ? 100 : 50),
         voucherPosSave: p.positions?.length ? mapPositions(p.positions, p.amountsAre ?? "gross") : null,
         voucherPosDelete: p.positions?.length && pos.length ? pos.map((x: any) => ({ id: Number(x.id), objectName: "VoucherPos" })) : null,
+        ...(filename ? { filename } : {}),
       };
       const r = await sev("POST", "/Voucher/Factory/saveVoucher", { body });
       const saved = await loadVoucher(p.voucherId);
@@ -273,16 +263,15 @@ export const bookkeepingTools = {
 
   create_voucher: {
     description:
-      "Neuen Beleg (Ausgabe oder Einnahme) als ENTWURF anlegen, optional mit Belegdatei (Base64, max. wenige MB). Für Belege, die nicht über den Mail-Import kommen, oder Bankumsätze ohne Beleg.",
+      "Neuen Beleg (Ausgabe oder Einnahme) als ENTWURF anlegen, optional mit Belegdatei (PDF/Bild/XML per fileBase64 oder filePath, max. wenige MB). Für Belege, die nicht über den Mail-Import kommen, oder Bankumsätze ohne Beleg.",
     inputSchema: z.object({
       ...voucherFields,
       positions: z.array(positionSchema).describe("Positionen (mind. eine)"),
-      fileName: z.string().optional().describe("Dateiname der Belegdatei, z. B. rechnung.pdf"),
-      fileBase64: z.string().optional().describe("Belegdatei als Base64"),
+      ...fileFields,
       finalize: z.boolean().optional().describe("true = direkt freigeben. Standard false = Entwurf"),
     }),
     handler: async (_c: SevdeskClient, p: any) => {
-      const filename = p.fileBase64 ? await uploadTempFile(p.fileName ?? "beleg.pdf", p.fileBase64) : undefined;
+      const filename = await uploadOptionalFile(p);
       const body: any = {
         voucher: voucherObject(null, { ...p, voucherDate: p.voucherDate ?? new Date().toISOString().slice(0, 10) }, p.finalize ? 100 : 50),
         voucherPosSave: mapPositions(p.positions, p.amountsAre ?? "gross"),

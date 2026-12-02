@@ -31,7 +31,7 @@ const cases = [
   ['get_voucher', { voucherId: 1 }, 'GET', '/Voucher/1'],
   ['book_voucher', { voucherId: 1, ...booking }, 'PUT', '/Voucher/1/bookAmount'],
   ['get_voucher_positions', { voucherId: 1 }, 'GET', '/VoucherPos'],
-  ['upload_voucher_file', { voucherId: 1, fileName: 'fixture.pdf', base64Content: 'Zml4dHVyZQ==' }, 'POST', '/Voucher/Factory/uploadTempFile'],
+  ['upload_voucher_file', { fileName: 'fixture.pdf', base64Content: 'Zml4dHVyZQ==' }, 'POST', '/Voucher/Factory/uploadTempFile'],
   ['list_check_accounts', {}, 'GET', '/CheckAccount'],
   ['get_check_account', { checkAccountId: 1 }, 'GET', '/CheckAccount/1'],
   ['get_check_account_balance', { checkAccountId: 1, date: '1700000000' }, 'GET', '/CheckAccount/1/getBalanceAtDate'],
@@ -120,6 +120,11 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
       assert.equal(result.beleg.id, 1, name);
       continue;
     }
+    if (name === 'upload_voucher_file') {
+      assert.equal(result.ergebnis, 'hochgeladen');
+      assert.equal(result.filename, 'temp-fixture.pdf');
+      continue;
+    }
     assert.equal(result.method, method, name);
     assert.equal(result.path, path, name);
     if (name === 'create_contact') assert.deepEqual(result.body.category, { id: 3, objectName: 'Category' });
@@ -129,7 +134,6 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
     }
     if (name === 'send_invoice_by_email') assert.equal(result.body.bccEmail, args.bccEmail);
     if (name === 'mark_invoice_as_sent') assert.equal(result.query.sendType, 'VM');
-    if (name === 'upload_voucher_file') assert.deepEqual(result.body, { content: args.base64Content, filename: 'fixture.pdf', base64: true, creditDebit: 'D' });
     if (name === 'update_part') assert.deepEqual(result.body, { stock: 0, stockEnabled: false, priceNet: '0' });
     if (name === 'create_part') assert.equal(result.body.priceGross, '12.5');
     if (name === 'list_transactions') assert.equal(result.query.isBooked, 'false');
