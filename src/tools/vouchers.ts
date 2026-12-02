@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { SevdeskClient } from "../client.js";
 import { resolveFileBytes } from "../client.js";
+import { downloadDriveItem } from "../graph.js";
 
 export const voucherTools = {
   list_vouchers: {
@@ -183,6 +184,35 @@ export const voucherTools = {
       }),
   },
 
+  upload_voucher_file_from_onedrive: {
+    description:
+      "Private OneDrive-/SharePoint-Datei per Microsoft Graph laden und an einen Beleg-Entwurf anhängen (kein öffentlicher Link, kein Base64). Benötigt AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET und Files.Read.All. Bei Status offen/bezahlt zuerst reset_voucher_to_*.",
+    inputSchema: z.object({
+      voucherId: z.number().describe("ID des Beleg-Entwurfs"),
+      driveId: z.string().describe("Microsoft Graph Drive-ID"),
+      itemId: z.string().describe("Microsoft Graph Item-ID der Datei"),
+      fileName: z
+        .string()
+        .optional()
+        .describe("Optionaler Dateiname-Override (sonst aus Graph-Metadaten)"),
+    }),
+    handler: async (
+      client: SevdeskClient,
+      params: { voucherId: number; driveId: string; itemId: string; fileName?: string },
+    ) => {
+      const { bytes, fileName } = await downloadDriveItem(
+        params.driveId,
+        params.itemId,
+        params.fileName,
+      );
+      return uploadAndMaybeAttach(client, {
+        voucherId: params.voucherId,
+        bytes,
+        fileName,
+      });
+    },
+  },
+
   reset_voucher_to_open: {
     description:
       "Beleg von bezahlt (1000) zurück auf offen (100). Löst verknüpfte Zahlungen. Nicht möglich bei festgeschriebenen Belegen. Danach ggf. reset_voucher_to_draft für Datei-Upload.",
@@ -222,9 +252,13 @@ async function uploadAndMaybeAttach(
     fileUrl?: string;
     filePath?: string;
     base64Content?: string;
+    /** Pre-resolved bytes (e.g. from Microsoft Graph) – skips resolveFileBytes. */
+    bytes?: Buffer;
   },
 ) {
-  const { bytes, fileName } = await resolveFileBytes(params);
+  const { bytes, fileName } = params.bytes
+    ? { bytes: params.bytes, fileName: params.fileName ?? "beleg.pdf" }
+    : await resolveFileBytes(params);
   const uploaded = await client.uploadTempFile(fileName, bytes);
 
   if (params.voucherId === undefined) {

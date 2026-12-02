@@ -6,6 +6,33 @@ globalThis.fetch = async (input, init) => {
   const request = input instanceof Request ? input : new Request(input, init);
   const url = new URL(request.url);
 
+  // Azure AD client-credentials token
+  if (
+    url.hostname === 'login.microsoftonline.com' &&
+    url.pathname.endsWith('/oauth2/v2.0/token')
+  ) {
+    return Response.json({
+      token_type: 'Bearer',
+      expires_in: 3600,
+      access_token: 'synthetic-graph-token',
+    });
+  }
+
+  // Microsoft Graph drive item metadata / content
+  if (url.origin === 'https://graph.microsoft.com') {
+    assert.equal(request.headers.get('Authorization'), 'Bearer synthetic-graph-token');
+    if (url.pathname.includes('/content')) {
+      return new Response(Buffer.from('%PDF-1.4 onedrive-fixture'), {
+        status: 200,
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': 'attachment; filename="onedrive-fixture.pdf"',
+        },
+      });
+    }
+    return Response.json({ name: 'onedrive-fixture.pdf', size: 22 });
+  }
+
   // External HTTPS downloads for upload_voucher_file_from_url / fileUrl
   if (url.origin !== 'https://my.sevdesk.de') {
     assert.equal(url.protocol, 'https:');

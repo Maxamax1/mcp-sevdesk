@@ -7,7 +7,13 @@ async function connect(t) {
   const client = new Client({ name: 'offline-test', version: '1.0.0' });
   const transport = new StdioClientTransport({ command: process.execPath,
     args: ['--import', './tests/offline/mock-api.mjs', 'dist/index.js'],
-    env: { PATH: process.env.PATH, SEVDESK_API_TOKEN: 'synthetic-token' }, stderr: 'pipe' });
+    env: {
+      PATH: process.env.PATH,
+      SEVDESK_API_TOKEN: 'synthetic-token',
+      AZURE_TENANT_ID: 'synthetic-tenant',
+      AZURE_CLIENT_ID: 'synthetic-client',
+      AZURE_CLIENT_SECRET: 'synthetic-secret',
+    }, stderr: 'pipe' });
   t.after(() => client.close());
   await client.connect(transport);
   return client;
@@ -33,6 +39,7 @@ const cases = [
   ['get_voucher_positions', { voucherId: 1 }, 'GET', '/VoucherPos'],
   ['upload_voucher_file', { fileName: 'fixture.pdf', base64Content: 'Zml4dHVyZQ==' }, 'POST', '/Voucher/Factory/uploadTempFile'],
   ['upload_voucher_file_from_url', { voucherId: 1, url: 'https://example.invalid/beleg.pdf', fileName: 'beleg.pdf' }, 'POST', '/Voucher/Factory/uploadTempFile'],
+  ['upload_voucher_file_from_onedrive', { voucherId: 1, driveId: 'drive-fixture', itemId: 'item-fixture', fileName: 'beleg.pdf' }, 'POST', '/Voucher/Factory/uploadTempFile'],
   ['reset_voucher_to_open', { voucherId: 1 }, 'PUT', '/Voucher/1/resetToOpen'],
   ['reset_voucher_to_draft', { voucherId: 1 }, 'PUT', '/Voucher/1/resetToDraft'],
   ['list_check_accounts', {}, 'GET', '/CheckAccount'],
@@ -128,7 +135,7 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
       assert.equal(result.filename, 'temp-fixture.pdf');
       continue;
     }
-    if (name === 'upload_voucher_file_from_url') {
+    if (name === 'upload_voucher_file_from_url' || name === 'upload_voucher_file_from_onedrive') {
       assert.equal(result.ergebnis, 'angehängt');
       assert.equal(result.voucherId, 1);
       assert.equal(result.filename, 'temp-fixture.pdf');

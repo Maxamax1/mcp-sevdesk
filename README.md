@@ -28,6 +28,18 @@ export SEVDESK_API_TOKEN="dein-32-zeichen-hex-token"
 
 Den API-Token findest du in sevdesk unter: Einstellungen → Benutzer → API-Token
 
+### OneDrive / SharePoint (optional)
+
+Für `upload_voucher_file_from_onedrive` (private Dateien ohne öffentlichen Link) zusätzlich:
+
+```bash
+export AZURE_TENANT_ID="…"
+export AZURE_CLIENT_ID="…"
+export AZURE_CLIENT_SECRET="…"
+```
+
+Azure-App-Registrierung mit Application permission **`Files.Read.All`** und Admin-Consent. Funktioniert mit OneDrive for Business / SharePoint (M365), nicht mit persönlichem Outlook-OneDrive.
+
 ## Verwendung
 
 ### Als MCP-Server
@@ -41,7 +53,10 @@ Füge den Server zu deiner Claude Desktop Konfiguration hinzu (`~/.config/claude
       "command": "node",
       "args": ["/pfad/zu/mcp-sevdesk/dist/index.js"],
       "env": {
-        "SEVDESK_API_TOKEN": "dein-api-token"
+        "SEVDESK_API_TOKEN": "dein-api-token",
+        "AZURE_TENANT_ID": "optional-fuer-onedrive",
+        "AZURE_CLIENT_ID": "optional-fuer-onedrive",
+        "AZURE_CLIENT_SECRET": "optional-fuer-onedrive"
       }
     }
   }
@@ -101,6 +116,7 @@ SEVDESK_API_TOKEN="dein-token" npm start
 | `get_voucher_positions` | Belegpositionen abrufen |
 | `upload_voucher_file` | PDF/Bild/XML hochladen (`fileUrl` / `filePath` / Base64); optional an Entwurf anhängen |
 | `upload_voucher_file_from_url` | Datei von HTTPS-URL laden und an Beleg-Entwurf anhängen (große PDFs) |
+| `upload_voucher_file_from_onedrive` | Private OneDrive-/SharePoint-Datei per Graph (`driveId` + `itemId`) anhängen |
 | `create_voucher` | Neuen Beleg anlegen, optional mit Datei (`fileUrl` / `filePath` / `fileBase64`) |
 | `complete_voucher` | Entwurf vervollständigen, optional Datei anhängen |
 | `approve_voucher` | Entwurf freigeben |
@@ -109,7 +125,12 @@ SEVDESK_API_TOKEN="dein-token" npm start
 | `voucher_worklist` | Entwürfe/offene Belege kompakt auflisten |
 | `list_booking_accounts` | Buchungskonten inkl. Steuerregeln |
 
-Große Beleg-PDFs bitte **nicht** als Base64 übergeben – stattdessen `fileUrl` (z. B. OneDrive-Freigabelink) oder `upload_voucher_file_from_url`. Dateien lassen sich API-seitig nur an **Entwürfe** anhängen; freigegebene/bezahlte Belege zuerst mit `reset_voucher_to_*` zurücksetzen.
+Große Beleg-PDFs bitte **nicht** als Base64 übergeben. Bevorzugt:
+
+1. Datei in OneDrive legen → `upload_voucher_file_from_onedrive({ voucherId, driveId, itemId })`
+2. oder öffentlichen HTTPS-Link → `upload_voucher_file_from_url` / `fileUrl`
+
+Dateien lassen sich API-seitig nur an **Entwürfe** anhängen; freigegebene/bezahlte Belege zuerst mit `reset_voucher_to_*` zurücksetzen.
 
 ### Bankkonten
 
