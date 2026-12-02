@@ -49,9 +49,30 @@ const cases = [
   ['update_tag', { tagId: 1, name: 'Updated' }, 'PUT', '/Tag/1'],
   ['delete_tag', { tagId: 1 }, 'DELETE', '/Tag/1'],
   ['list_tag_relations', {}, 'GET', '/TagRelation'],
+  ['create_invoice', {
+    contactId: 1,
+    contactPersonId: 1,
+    address: 'Fixture GmbH\nTeststr. 1\n12345 Berlin',
+    addressCountryId: 1,
+    positions: [{ name: 'Leistung', quantity: 1, price: 100 }],
+  }, 'POST', '/Invoice/Factory/saveInvoice'],
+  ['create_order', {
+    contactId: 1,
+    contactPersonId: 1,
+    address: 'Fixture GmbH\nTeststr. 1\n12345 Berlin',
+    addressCountryId: 1,
+    orderNumber: 'AN-1000',
+    positions: [{ name: 'Leistung', quantity: 1, price: 100 }],
+  }, 'POST', '/Order/Factory/saveOrder'],
+  ['list_orders', { orderType: 'AN', status: '100' }, 'GET', '/Order'],
+  ['get_order', { orderId: 1 }, 'GET', '/Order/1'],
+  ['get_order_pdf', { orderId: 1 }, 'GET', '/Order/1/getPdf'],
+  ['create_invoice_from_order', { orderId: 1 }, 'POST', '/Invoice/Factory/createInvoiceFromOrder'],
+  ['list_units', {}, 'GET', '/Unity'],
+  ['list_users', {}, 'GET', '/SevUser'],
 ];
 
-test('all 34 tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
+test('all tools preserve discovery and authenticated HTTP dispatch after the Zod update', async t => {
   const client = await connect(t);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), cases.map(x => x[0]).sort());
@@ -61,10 +82,21 @@ test('all 34 tools preserve discovery and authenticated HTTP dispatch after the 
   assert.deepEqual(schema('book_invoice').properties.type.enum, ['N', 'CB', 'CF', 'O', 'OF', 'MF', 'C']);
   assert.deepEqual(schema('get_contact').required, ['contactId']);
   assert.equal(schema('list_contacts').required, undefined);
+  assert.deepEqual(schema('create_invoice').properties.taxRule.enum, ['1', '2', '3', '4', '5', '11']);
+  assert.equal(schema('create_invoice').properties.positions.type, 'array');
+  assert.equal(schema('create_invoice').properties.positions.items.type, 'object');
+  assert.ok(schema('create_order').properties.orderType.description);
   for (const [name, args, method, path] of cases) {
     const response = await client.callTool({ name, arguments: args });
     assert.ok(!response.isError, name + ': ' + JSON.stringify(response));
     const result = JSON.parse(response.content[0].text);
+    if (name === 'get_order') {
+      assert.equal(result.order.method, 'GET', name);
+      assert.equal(result.order.path, '/Order/1', name);
+      assert.equal(result.positions.method, 'GET', name);
+      assert.equal(result.positions.path, '/Order/1/getPositions', name);
+      continue;
+    }
     assert.equal(result.method, method, name);
     assert.equal(result.path, path, name);
     if (name === 'create_contact') assert.deepEqual(result.body.category, { id: 3, objectName: 'Category' });
@@ -78,6 +110,18 @@ test('all 34 tools preserve discovery and authenticated HTTP dispatch after the 
     if (name === 'update_part') assert.deepEqual(result.body, { stock: 0, stockEnabled: false, priceNet: '0' });
     if (name === 'create_part') assert.equal(result.body.priceGross, '12.5');
     if (name === 'list_transactions') assert.equal(result.query.isBooked, 'false');
+    if (name === 'create_invoice') {
+      assert.equal(result.body.invoice.taxRule.objectName, 'TaxRule');
+      assert.equal(result.body.invoicePosSave.length, 1);
+      assert.equal(result.body.invoicePosSave[0].price, 100);
+    }
+    if (name === 'create_order') {
+      assert.equal(result.body.order.orderNumber, 'AN-1000');
+      assert.equal(result.body.orderPosSave[0].objectName, 'OrderPos');
+    }
+    if (name === 'create_invoice_from_order') {
+      assert.deepEqual(result.body.order, { id: 1, objectName: 'Order' });
+    }
   }
 });
 

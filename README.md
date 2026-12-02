@@ -72,11 +72,24 @@ SEVDESK_API_TOKEN="dein-token" npm start
 |------|-------------|
 | `list_invoices` | Alle Rechnungen auflisten |
 | `get_invoice` | Einzelne Rechnung abrufen |
+| `create_invoice` | Rechnung anlegen (Entwurf, taxRule 2.0) |
 | `get_invoice_pdf` | Rechnung als PDF abrufen |
 | `send_invoice_by_email` | Rechnung per E-Mail versenden |
 | `mark_invoice_as_sent` | Rechnung als versendet markieren |
 | `book_invoice` | Rechnung als bezahlt buchen |
 | `cancel_invoice` | Rechnung stornieren |
+| `create_invoice_from_order` | Rechnung aus Angebot/Auftrag erzeugen |
+
+### Angebote / Aufträge
+
+| Tool | Beschreibung |
+|------|-------------|
+| `list_orders` | Angebote/AB/Lieferscheine auflisten |
+| `get_order` | Angebot/Auftrag inkl. Positionen abrufen |
+| `create_order` | Angebot, AB oder Lieferschein anlegen |
+| `get_order_pdf` | Angebot/Auftrag als PDF abrufen |
+| `list_units` | Einheiten (Stück, Std. …) auflisten |
+| `list_users` | sevdesk-Benutzer auflisten |
 
 ### Belege (Voucher)
 
@@ -115,7 +128,7 @@ Dieser Server basiert auf der offiziellen sevdesk API v1. Weitere Informationen 
 
 ## Offline-Prüfungen
 
-Nach `npm ci --ignore-scripts` und `npm run generate-types` führt `npm run test:offline` Build und MCP-Protokolltests aus. Alle 34 Tools werden mit synthetischem Token und abgefangenem HTTP geprüft, einschließlich Schreibaktionen, ungültigen Eingaben und API-Fehlern. Es werden keine echten Kontakte, Rechnungen oder Buchungen verändert und keine E-Mails versandt.
+Nach `npm ci --ignore-scripts` und `npm run generate-types` führt `npm run test:offline` Build und MCP-Protokolltests aus. Alle Tools werden mit synthetischem Token und abgefangenem HTTP geprüft, einschließlich Schreibaktionen, ungültigen Eingaben und API-Fehlern. Es werden keine echten Kontakte, Rechnungen oder Buchungen verändert und keine E-Mails versandt.
 
 CI prüft dies unter Node 22 und 24 sowie mit `npm audit --audit-level=moderate`. `npm test` bleibt die bestehende Integrationstestsuite; ihre Tests werden ohne `SEVDESK_API_TOKEN` übersprungen und ersetzen keine Offline-Prüfung.
 

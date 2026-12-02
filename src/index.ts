@@ -17,6 +17,7 @@ import {
   accountTools,
   partTools,
   tagTools,
+  documentTools,
 } from "./tools/index.js";
 
 // Combine all tools
@@ -27,6 +28,7 @@ const allTools = {
   ...accountTools,
   ...partTools,
   ...tagTools,
+  ...documentTools,
 };
 
 type ToolName = keyof typeof allTools;
@@ -143,9 +145,13 @@ function zodToJsonSchema(schema: z.ZodType): object {
 }
 
 function zodTypeToJsonSchema(zodType: unknown): object {
-  // Handle optional types
+  // Handle optional types (preserve description attached to the Optional wrapper)
   if (zodType instanceof z.ZodOptional) {
-    return zodTypeToJsonSchema(zodType.unwrap());
+    const inner = zodTypeToJsonSchema(zodType.unwrap()) as Record<string, any>;
+    if (zodType.description && !inner.description) {
+      inner.description = zodType.description;
+    }
+    return inner;
   }
 
   // Handle string
@@ -193,6 +199,15 @@ function zodTypeToJsonSchema(zodType: unknown): object {
       type: "array",
       items: zodTypeToJsonSchema(zodType.element),
     };
+    if (zodType.description) {
+      schema.description = zodType.description;
+    }
+    return schema;
+  }
+
+  // Handle nested object (e.g. position items)
+  if (zodType instanceof z.ZodObject) {
+    const schema: Record<string, any> = zodToJsonSchema(zodType) as Record<string, any>;
     if (zodType.description) {
       schema.description = zodType.description;
     }
