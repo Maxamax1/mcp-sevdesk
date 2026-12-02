@@ -157,6 +157,7 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
     }
     if (name === 'list_countries') {
       assert.ok(Array.isArray(result), name);
+      assert.ok(result.some(c => c.code === 'IE' || /ireland|irland/i.test(String(c.name))), name);
       continue;
     }
     assert.equal(result.method, method, name);

@@ -134,21 +134,29 @@ export const contactTools = {
 
   list_countries: {
     description:
-      "Länder (StaticCountry) mit IDs auflisten – für create_contact_address.countryId (z. B. Irland für EU-Ausland/Reverse Charge).",
+      "Alle Länder (StaticCountry) mit IDs auflisten – für create_contact_address.countryId (z. B. Irland, USA, Schweiz).",
     inputSchema: z.object({
-      search: z.string().optional().describe("Filter nach Name, z. B. 'Irland', 'Ireland', 'USA'"),
+      search: z.string().optional().describe("Filter nach Name/Code, z. B. 'Irland', 'USA', 'CH', 'Switzerland'"),
     }),
     handler: async (client: SevdeskClient, params: { search?: string }) => {
-      const r = await client.request("GET", "/StaticCountry");
-      let list: any[] = r?.objects ?? [];
-      if (params.search) {
-        const q = params.search.toLowerCase();
-        list = list.filter((c) => {
-          const hay = `${c.name ?? ""} ${c.nameEn ?? ""} ${c.code ?? ""} ${c.translatedName ?? ""}`.toLowerCase();
-          return hay.includes(q);
+      const pageSize = 1000;
+      const list: any[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const r = await client.request("GET", "/StaticCountry", {
+          query: { limit: pageSize, offset },
         });
+        const batch: any[] = r?.objects ?? [];
+        list.push(...batch);
+        if (batch.length < pageSize) break;
       }
-      return list.slice(0, 100).map((c) => ({
+      const filtered = params.search
+        ? list.filter((c) => {
+            const q = params.search!.toLowerCase();
+            const hay = `${c.name ?? ""} ${c.nameEn ?? ""} ${c.code ?? ""} ${c.translatedName ?? ""}`.toLowerCase();
+            return hay.includes(q);
+          })
+        : list;
+      return filtered.map((c) => ({
         id: Number(c.id),
         name: c.name ?? c.translatedName ?? c.nameEn,
         code: c.code ?? null,
