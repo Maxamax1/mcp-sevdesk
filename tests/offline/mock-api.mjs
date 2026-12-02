@@ -5,7 +5,19 @@ let count = 0;
 globalThis.fetch = async (input, init) => {
   const request = input instanceof Request ? input : new Request(input, init);
   const url = new URL(request.url);
-  assert.equal(url.origin, 'https://my.sevdesk.de');
+
+  // External HTTPS downloads for upload_voucher_file_from_url / fileUrl
+  if (url.origin !== 'https://my.sevdesk.de') {
+    assert.equal(url.protocol, 'https:');
+    return new Response(Buffer.from('%PDF-1.4 fixture'), {
+      status: 200,
+      headers: {
+        'content-type': 'application/pdf',
+        'content-disposition': 'attachment; filename="from-url.pdf"',
+      },
+    });
+  }
+
   assert.ok(url.pathname.startsWith('/api/v1/'));
   assert.equal(request.headers.get('Authorization'), 'synthetic-token');
   const contentType = request.headers.get('content-type') ?? '';

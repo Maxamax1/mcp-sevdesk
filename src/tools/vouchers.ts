@@ -124,7 +124,7 @@ export const voucherTools = {
 
   upload_voucher_file: {
     description:
-      "PDF/Bild/XML für einen Beleg hochladen (multipart). Mit voucherId wird die Datei an den Entwurf angehängt; ohne voucherId nur Temp-Upload (internal filename für create_voucher/complete_voucher). Entweder base64Content oder filePath angeben.",
+      "PDF/Bild/XML für einen Beleg hochladen (multipart). Bevorzugt fileUrl oder filePath statt Base64 (große PDFs passen sonst nicht in den Tool-Aufruf). Mit voucherId an Entwurf anhängen; sonst nur Temp-Upload. Für freigegebene/bezahlte Belege vorher reset_voucher_to_draft.",
     inputSchema: z.object({
       voucherId: z
         .number()
@@ -133,90 +133,160 @@ export const voucherTools = {
       fileName: z
         .string()
         .optional()
-        .describe("Dateiname inkl. Endung, z. B. rechnung.pdf (bei filePath optional)"),
-      base64Content: z
+        .describe("Dateiname inkl. Endung, z. B. rechnung.pdf"),
+      fileUrl: z
         .string()
         .optional()
-        .describe("Dateiinhalt als Base64 (ohne data:-Prefix)"),
+        .describe("HTTPS-URL zur Datei (OneDrive-/Dropbox-Freigabe ok). Server lädt selbst herunter."),
       filePath: z
         .string()
         .optional()
-        .describe("Lokaler Pfad zur Datei (Alternative zu base64Content)"),
+        .describe("Lokaler Pfad auf dem MCP-Host (nur wenn Server die Datei sehen kann)"),
+      base64Content: z
+        .string()
+        .optional()
+        .describe("Nur für kleine Dateien: Base64 ohne data:-Prefix. Große PDFs → fileUrl nutzen."),
     }),
     handler: async (
       client: SevdeskClient,
       params: {
         voucherId?: number;
         fileName?: string;
-        base64Content?: string;
+        fileUrl?: string;
         filePath?: string;
+        base64Content?: string;
       },
-    ) => {
-      const { bytes, fileName } = await resolveFileBytes(params);
-      const uploaded = await client.uploadTempFile(fileName, bytes);
+    ) => uploadAndMaybeAttach(client, params),
+  },
 
-      if (params.voucherId === undefined) {
-        return {
-          ergebnis: "hochgeladen",
-          filename: uploaded.filename,
-          pages: uploaded.pages,
-          mimeType: uploaded.originMimeType ?? uploaded.mimeType,
-          hinweis:
-            "Temp-Datei. Als filename an create_voucher / complete_voucher übergeben, oder voucherId setzen zum direkten Anhängen.",
-        };
-      }
+  upload_voucher_file_from_url: {
+    description:
+      "Belegdatei von einer HTTPS-URL laden und an einen Beleg-Entwurf anhängen (kein Base64). Ideal für große PDFs über OneDrive-/Dropbox-Freigabelink. Bei Status offen/bezahlt zuerst reset_voucher_to_open bzw. reset_voucher_to_draft.",
+    inputSchema: z.object({
+      voucherId: z.number().describe("ID des Beleg-Entwurfs"),
+      url: z
+        .string()
+        .describe("Öffentlicher HTTPS-Link zur Datei (z. B. OneDrive-Freigabe mit Download-Recht)"),
+      fileName: z
+        .string()
+        .optional()
+        .describe("Optionaler Dateiname, falls die URL keinen liefert (z. B. alza-rechnung.pdf)"),
+    }),
+    handler: async (
+      client: SevdeskClient,
+      params: { voucherId: number; url: string; fileName?: string },
+    ) =>
+      uploadAndMaybeAttach(client, {
+        voucherId: params.voucherId,
+        fileUrl: params.url,
+        fileName: params.fileName,
+      }),
+  },
 
-      const voucherRes = await client.GET("/Voucher/{voucherId}", {
+  reset_voucher_to_open: {
+    description:
+      "Beleg von bezahlt (1000) zurück auf offen (100). Löst verknüpfte Zahlungen. Nicht möglich bei festgeschriebenen Belegen. Danach ggf. reset_voucher_to_draft für Datei-Upload.",
+    inputSchema: z.object({
+      voucherId: z.number().describe("ID des Belegs"),
+    }),
+    handler: async (client: SevdeskClient, params: { voucherId: number }) => {
+      const { data, error } = await client.PUT("/Voucher/{voucherId}/resetToOpen", {
         params: { path: { voucherId: params.voucherId } },
       });
-      if (voucherRes.error) throw new Error(JSON.stringify(voucherRes.error));
-      const existing = (voucherRes.data as any)?.objects?.[0] ?? (voucherRes.data as any)?.objects;
-      if (!existing) throw new Error(`Beleg ${params.voucherId} nicht gefunden`);
-      if (String(existing.status) !== "50") {
-        throw new Error(
-          `Beleg ${params.voucherId} ist kein Entwurf (Status ${existing.status}) – Dateien nur an Entwürfe anhängbar`,
-        );
-      }
+      if (error) throw new Error(JSON.stringify(error));
+      return { ergebnis: "zurückgesetzt_auf_offen", voucherId: params.voucherId, raw: data };
+    },
+  },
 
-      // Attribute order matters: voucherPosDelete before filename
-      const body = {
-        voucher: {
-          id: Number(existing.id),
-          objectName: "Voucher",
-          mapAll: true,
-          voucherDate: existing.voucherDate,
-          deliveryDate: existing.deliveryDate ?? existing.voucherDate,
-          paymentDeadline: existing.paymentDeadline ?? null,
-          supplier: existing.supplier ?? null,
-          supplierName: existing.supplierName ?? existing.supplierNameAtSave ?? null,
-          description: existing.description ?? null,
-          status: 50,
-          taxRule: existing.taxRule
-            ? { id: String(existing.taxRule.id ?? existing.taxRule), objectName: "TaxRule" }
-            : { id: "9", objectName: "TaxRule" },
-          creditDebit: existing.creditDebit ?? "C",
-          voucherType: existing.voucherType ?? "VOU",
-          currency: existing.currency ?? "EUR",
-          document: existing.document ?? null,
-        },
-        voucherPosSave: null,
-        voucherPosDelete: null,
-        filename: uploaded.filename,
-      };
-
-      const { data, error } = await client.POST("/Voucher/Factory/saveVoucher", {
-        body: body as any,
+  reset_voucher_to_draft: {
+    description:
+      "Beleg von offen (100) zurück auf Entwurf (50). Löst verknüpfte Zahlungen. Danach kann upload_voucher_file_from_url die PDF anhängen; anschließend approve_voucher und Zahlungen neu buchen.",
+    inputSchema: z.object({
+      voucherId: z.number().describe("ID des Belegs"),
+    }),
+    handler: async (client: SevdeskClient, params: { voucherId: number }) => {
+      const { data, error } = await client.PUT("/Voucher/{voucherId}/resetToDraft", {
+        params: { path: { voucherId: params.voucherId } },
       });
       if (error) throw new Error(JSON.stringify(error));
-
-      return {
-        ergebnis: "angehängt",
-        voucherId: params.voucherId,
-        filename: uploaded.filename,
-        pages: uploaded.pages,
-        mimeType: uploaded.originMimeType ?? uploaded.mimeType,
-        raw: data,
-      };
+      return { ergebnis: "zurückgesetzt_auf_entwurf", voucherId: params.voucherId, raw: data };
     },
   },
 };
+
+async function uploadAndMaybeAttach(
+  client: SevdeskClient,
+  params: {
+    voucherId?: number;
+    fileName?: string;
+    fileUrl?: string;
+    filePath?: string;
+    base64Content?: string;
+  },
+) {
+  const { bytes, fileName } = await resolveFileBytes(params);
+  const uploaded = await client.uploadTempFile(fileName, bytes);
+
+  if (params.voucherId === undefined) {
+    return {
+      ergebnis: "hochgeladen",
+      filename: uploaded.filename,
+      pages: uploaded.pages,
+      mimeType: uploaded.originMimeType ?? uploaded.mimeType,
+      hinweis:
+        "Temp-Datei. Mit voucherId erneut aufrufen zum Anhängen, oder create_voucher/complete_voucher mit fileUrl nutzen.",
+    };
+  }
+
+  const voucherRes = await client.GET("/Voucher/{voucherId}", {
+    params: { path: { voucherId: params.voucherId } },
+  });
+  if (voucherRes.error) throw new Error(JSON.stringify(voucherRes.error));
+  const existing = (voucherRes.data as any)?.objects?.[0] ?? (voucherRes.data as any)?.objects;
+  if (!existing) throw new Error(`Beleg ${params.voucherId} nicht gefunden`);
+  if (String(existing.status) !== "50") {
+    throw new Error(
+      `Beleg ${params.voucherId} ist kein Entwurf (Status ${existing.status}). Dateien nur an Entwürfe anhängbar – zuerst reset_voucher_to_open (falls bezahlt) und reset_voucher_to_draft.`,
+    );
+  }
+
+  // Attribute order matters: voucherPosDelete before filename
+  const body = {
+    voucher: {
+      id: Number(existing.id),
+      objectName: "Voucher",
+      mapAll: true,
+      voucherDate: existing.voucherDate,
+      deliveryDate: existing.deliveryDate ?? existing.voucherDate,
+      paymentDeadline: existing.paymentDeadline ?? null,
+      supplier: existing.supplier ?? null,
+      supplierName: existing.supplierName ?? existing.supplierNameAtSave ?? null,
+      description: existing.description ?? null,
+      status: 50,
+      taxRule: existing.taxRule
+        ? { id: String(existing.taxRule.id ?? existing.taxRule), objectName: "TaxRule" }
+        : { id: "9", objectName: "TaxRule" },
+      creditDebit: existing.creditDebit ?? "C",
+      voucherType: existing.voucherType ?? "VOU",
+      currency: existing.currency ?? "EUR",
+      document: existing.document ?? null,
+    },
+    voucherPosSave: null,
+    voucherPosDelete: null,
+    filename: uploaded.filename,
+  };
+
+  const { data, error } = await client.POST("/Voucher/Factory/saveVoucher", {
+    body: body as any,
+  });
+  if (error) throw new Error(JSON.stringify(error));
+
+  return {
+    ergebnis: "angehängt",
+    voucherId: params.voucherId,
+    filename: uploaded.filename,
+    pages: uploaded.pages,
+    mimeType: uploaded.originMimeType ?? uploaded.mimeType,
+    raw: data,
+  };
+}

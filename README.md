@@ -99,12 +99,17 @@ SEVDESK_API_TOKEN="dein-token" npm start
 | `get_voucher` | Einzelnen Beleg abrufen |
 | `book_voucher` | Beleg als bezahlt buchen |
 | `get_voucher_positions` | Belegpositionen abrufen |
-| `upload_voucher_file` | PDF/Bild/XML hochladen (multipart); optional an Entwurf anhängen |
-| `create_voucher` | Neuen Beleg anlegen, optional mit Datei (`fileBase64` oder `filePath`) |
+| `upload_voucher_file` | PDF/Bild/XML hochladen (`fileUrl` / `filePath` / Base64); optional an Entwurf anhängen |
+| `upload_voucher_file_from_url` | Datei von HTTPS-URL laden und an Beleg-Entwurf anhängen (große PDFs) |
+| `create_voucher` | Neuen Beleg anlegen, optional mit Datei (`fileUrl` / `filePath` / `fileBase64`) |
 | `complete_voucher` | Entwurf vervollständigen, optional Datei anhängen |
 | `approve_voucher` | Entwurf freigeben |
+| `reset_voucher_to_open` | Bezahlt → offen (löst Zahlungen) |
+| `reset_voucher_to_draft` | Offen → Entwurf (nötig vor Datei-Anhang an freigegebene Belege) |
 | `voucher_worklist` | Entwürfe/offene Belege kompakt auflisten |
 | `list_booking_accounts` | Buchungskonten inkl. Steuerregeln |
+
+Große Beleg-PDFs bitte **nicht** als Base64 übergeben – stattdessen `fileUrl` (z. B. OneDrive-Freigabelink) oder `upload_voucher_file_from_url`. Dateien lassen sich API-seitig nur an **Entwürfe** anhängen; freigegebene/bezahlte Belege zuerst mit `reset_voucher_to_*` zurücksetzen.
 
 ### Bankkonten
 

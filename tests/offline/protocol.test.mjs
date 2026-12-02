@@ -32,6 +32,9 @@ const cases = [
   ['book_voucher', { voucherId: 1, ...booking }, 'PUT', '/Voucher/1/bookAmount'],
   ['get_voucher_positions', { voucherId: 1 }, 'GET', '/VoucherPos'],
   ['upload_voucher_file', { fileName: 'fixture.pdf', base64Content: 'Zml4dHVyZQ==' }, 'POST', '/Voucher/Factory/uploadTempFile'],
+  ['upload_voucher_file_from_url', { voucherId: 1, url: 'https://example.invalid/beleg.pdf', fileName: 'beleg.pdf' }, 'POST', '/Voucher/Factory/uploadTempFile'],
+  ['reset_voucher_to_open', { voucherId: 1 }, 'PUT', '/Voucher/1/resetToOpen'],
+  ['reset_voucher_to_draft', { voucherId: 1 }, 'PUT', '/Voucher/1/resetToDraft'],
   ['list_check_accounts', {}, 'GET', '/CheckAccount'],
   ['get_check_account', { checkAccountId: 1 }, 'GET', '/CheckAccount/1'],
   ['get_check_account_balance', { checkAccountId: 1, date: '1700000000' }, 'GET', '/CheckAccount/1/getBalanceAtDate'],
@@ -123,6 +126,17 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
     if (name === 'upload_voucher_file') {
       assert.equal(result.ergebnis, 'hochgeladen');
       assert.equal(result.filename, 'temp-fixture.pdf');
+      continue;
+    }
+    if (name === 'upload_voucher_file_from_url') {
+      assert.equal(result.ergebnis, 'angehängt');
+      assert.equal(result.voucherId, 1);
+      assert.equal(result.filename, 'temp-fixture.pdf');
+      continue;
+    }
+    if (name === 'reset_voucher_to_open' || name === 'reset_voucher_to_draft') {
+      assert.equal(result.voucherId, 1);
+      assert.match(result.ergebnis, /zurückgesetzt/);
       continue;
     }
     assert.equal(result.method, method, name);

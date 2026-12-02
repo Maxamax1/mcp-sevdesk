@@ -29,15 +29,128 @@ function mimeFromFileName(fileName: string): string {
   return "application/octet-stream";
 }
 
+const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+
+function assertSafeHttpsUrl(url: URL): void {
+  if (url.protocol !== "https:") {
+    throw new Error(`Nur https://-URLs erlaubt (bekommen: ${url.protocol})`);
+  }
+  const host = url.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+  ) {
+    throw new Error(`URL-Host nicht erlaubt (privates/lokales Netz): ${host}`);
+  }
+}
+
+/** Rewrite common share links into direct-download variants. */
+export function toDirectDownloadUrl(rawUrl: string): URL {
+  const url = new URL(rawUrl);
+  assertSafeHttpsUrl(url);
+
+  const host = url.hostname.toLowerCase();
+  if (host.includes("dropbox.com")) {
+    url.searchParams.set("dl", "1");
+  }
+  if (
+    host.includes("1drv.ms") ||
+    host.includes("onedrive.live.com") ||
+    host.includes("sharepoint.com") ||
+    host.includes("sharepoint.de")
+  ) {
+    if (!url.searchParams.has("download")) {
+      url.searchParams.set("download", "1");
+    }
+  }
+  return url;
+}
+
+function fileNameFromContentDisposition(header: string | null): string | undefined {
+  if (!header) return undefined;
+  const utf = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf?.[1]) {
+    try {
+      return decodeURIComponent(utf[1].trim().replace(/["']/g, ""));
+    } catch {
+      /* ignore */
+    }
+  }
+  const plain = header.match(/filename\s*=\s*"([^"]+)"/i) ?? header.match(/filename\s*=\s*([^;]+)/i);
+  return plain?.[1]?.trim().replace(/^["']|["']$/g, "") || undefined;
+}
+
+function fileNameFromUrlPath(url: URL): string | undefined {
+  const last = basename(url.pathname);
+  if (last && last.includes(".")) return decodeURIComponent(last);
+  return undefined;
+}
+
 /**
- * Resolve file bytes from Base64 and/or a local path.
- * Prefer filePath when both are provided (avoids huge Base64 in the tool call).
+ * Download a receipt file from a public HTTPS URL (OneDrive/Dropbox share links supported).
+ * Avoids huge Base64 payloads in MCP tool calls.
+ */
+export async function downloadFileFromUrl(
+  rawUrl: string,
+  preferredFileName?: string,
+): Promise<{ bytes: Buffer; fileName: string }> {
+  const url = toDirectDownloadUrl(rawUrl);
+  const res = await fetch(url, {
+    method: "GET",
+    redirect: "follow",
+    headers: {
+      Accept: "application/pdf,image/*,application/xml,application/octet-stream,*/*",
+      "User-Agent": "mcp-sevdesk/1.0",
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`Download fehlgeschlagen: HTTP ${res.status} von ${url.origin}${url.pathname}`);
+  }
+
+  // Re-check final URL after redirects (SSRF). Synthetic/mocked Responses may have empty res.url.
+  const finalUrl = res.url ? new URL(res.url) : url;
+  assertSafeHttpsUrl(finalUrl);
+
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > MAX_DOWNLOAD_BYTES) {
+    throw new Error(`Datei zu groß (${len} Bytes, max. ${MAX_DOWNLOAD_BYTES})`);
+  }
+
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.byteLength > MAX_DOWNLOAD_BYTES) {
+    throw new Error(`Datei zu groß (${buf.byteLength} Bytes, max. ${MAX_DOWNLOAD_BYTES})`);
+  }
+  if (buf.byteLength === 0) {
+    throw new Error("Download lieferte eine leere Datei");
+  }
+
+  const fileName =
+    preferredFileName ||
+    fileNameFromContentDisposition(res.headers.get("content-disposition")) ||
+    fileNameFromUrlPath(finalUrl) ||
+    "beleg.pdf";
+
+  return { bytes: buf, fileName };
+}
+
+/**
+ * Resolve file bytes from URL, local path, or Base64.
+ * Prefer fileUrl / filePath over Base64 (avoids huge tool-call payloads).
  */
 export async function resolveFileBytes(opts: {
   fileName?: string;
   base64Content?: string;
   filePath?: string;
+  fileUrl?: string;
 }): Promise<{ bytes: Buffer; fileName: string }> {
+  if (opts.fileUrl) {
+    return downloadFileFromUrl(opts.fileUrl, opts.fileName);
+  }
   if (opts.filePath) {
     const bytes = await readFile(opts.filePath);
     return { bytes, fileName: opts.fileName ?? basename(opts.filePath) };
@@ -46,7 +159,7 @@ export async function resolveFileBytes(opts: {
     const fileName = opts.fileName ?? "beleg.pdf";
     return { bytes: Buffer.from(opts.base64Content, "base64"), fileName };
   }
-  throw new Error("Entweder base64Content oder filePath muss angegeben werden");
+  throw new Error("Entweder fileUrl, filePath oder base64Content muss angegeben werden");
 }
 
 /**

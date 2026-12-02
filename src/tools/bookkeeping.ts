@@ -171,12 +171,14 @@ async function uploadOptionalFile(p: {
   fileName?: string;
   fileBase64?: string;
   filePath?: string;
+  fileUrl?: string;
 }): Promise<string | undefined> {
-  if (!p.fileBase64 && !p.filePath) return undefined;
+  if (!p.fileBase64 && !p.filePath && !p.fileUrl) return undefined;
   const { bytes, fileName } = await resolveFileBytes({
     fileName: p.fileName,
     base64Content: p.fileBase64,
     filePath: p.filePath,
+    fileUrl: p.fileUrl,
   });
   const uploaded = await sevdeskUploadTempFile(token(), fileName, bytes);
   return uploaded.filename;
@@ -184,8 +186,18 @@ async function uploadOptionalFile(p: {
 
 const fileFields = {
   fileName: z.string().optional().describe("Dateiname der Belegdatei, z. B. rechnung.pdf"),
-  fileBase64: z.string().optional().describe("Belegdatei als Base64 (PDF/Bild/XML, ohne data:-Prefix)"),
-  filePath: z.string().optional().describe("Lokaler Pfad zur Belegdatei (Alternative zu fileBase64)"),
+  fileUrl: z
+    .string()
+    .optional()
+    .describe("HTTPS-URL zur Datei (bevorzugt bei großen PDFs; OneDrive-/Dropbox-Freigabe ok)"),
+  filePath: z
+    .string()
+    .optional()
+    .describe("Lokaler Pfad auf dem MCP-Host (nur wenn der Server die Datei sehen kann)"),
+  fileBase64: z
+    .string()
+    .optional()
+    .describe("Nur für kleine Dateien: Base64 ohne data:-Prefix. Große PDFs → fileUrl nutzen."),
 };
 
 // ---------- Tools ----------
@@ -237,7 +249,7 @@ export const bookkeepingTools = {
 
   complete_voucher: {
     description:
-      "Bestehenden Beleg (z. B. Entwurf aus dem Mail-Import) vervollständigen: Lieferant, Datum, Belegnummer, Steuerregel und Positionen mit Buchungskonto. Optional PDF/Bild per fileBase64 oder filePath anhängen. Bleibt ENTWURF, außer finalize=true.",
+      "Bestehenden Beleg (z. B. Entwurf aus dem Mail-Import) vervollständigen: Lieferant, Datum, Belegnummer, Steuerregel und Positionen mit Buchungskonto. Optional PDF per fileUrl/filePath/fileBase64 anhängen. Bleibt ENTWURF, außer finalize=true.",
     inputSchema: z.object({
       voucherId: z.number().describe("ID des Belegs"),
       ...voucherFields,
@@ -263,7 +275,7 @@ export const bookkeepingTools = {
 
   create_voucher: {
     description:
-      "Neuen Beleg (Ausgabe oder Einnahme) als ENTWURF anlegen, optional mit Belegdatei (PDF/Bild/XML per fileBase64 oder filePath, max. wenige MB). Für Belege, die nicht über den Mail-Import kommen, oder Bankumsätze ohne Beleg.",
+      "Neuen Beleg (Ausgabe oder Einnahme) als ENTWURF anlegen, optional mit Belegdatei (bevorzugt fileUrl für große PDFs; alternativ filePath/fileBase64). Für Belege ohne Mail-Import oder Bankumsätze ohne Beleg.",
     inputSchema: z.object({
       ...voucherFields,
       positions: z.array(positionSchema).describe("Positionen (mind. eine)"),
