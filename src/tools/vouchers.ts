@@ -220,11 +220,11 @@ export const voucherTools = {
       voucherId: z.number().describe("ID des Belegs"),
     }),
     handler: async (client: SevdeskClient, params: { voucherId: number }) => {
-      const { data, error } = await client.PUT("/Voucher/{voucherId}/resetToOpen", {
+      const { error } = await client.PUT("/Voucher/{voucherId}/resetToOpen", {
         params: { path: { voucherId: params.voucherId } },
       });
       if (error) throw new Error(JSON.stringify(error));
-      return { ergebnis: "zurückgesetzt_auf_offen", voucherId: params.voucherId, raw: data };
+      return { ergebnis: "zurückgesetzt_auf_offen", voucherId: params.voucherId };
     },
   },
 
@@ -235,11 +235,11 @@ export const voucherTools = {
       voucherId: z.number().describe("ID des Belegs"),
     }),
     handler: async (client: SevdeskClient, params: { voucherId: number }) => {
-      const { data, error } = await client.PUT("/Voucher/{voucherId}/resetToDraft", {
+      const { error } = await client.PUT("/Voucher/{voucherId}/resetToDraft", {
         params: { path: { voucherId: params.voucherId } },
       });
       if (error) throw new Error(JSON.stringify(error));
-      return { ergebnis: "zurückgesetzt_auf_entwurf", voucherId: params.voucherId, raw: data };
+      return { ergebnis: "zurückgesetzt_auf_entwurf", voucherId: params.voucherId };
     },
   },
 };
@@ -310,17 +310,17 @@ async function uploadAndMaybeAttach(
     filename: uploaded.filename,
   };
 
-  const { data, error } = await client.POST("/Voucher/Factory/saveVoucher", {
+  const { error } = await client.POST("/Voucher/Factory/saveVoucher", {
     body: body as any,
   });
   if (error) throw new Error(JSON.stringify(error));
 
+  // No full API payload – saveVoucher embeds account/tax/bank data and bloats MCP replies
   return {
     ergebnis: "angehängt",
     voucherId: params.voucherId,
     filename: uploaded.filename,
     pages: uploaded.pages,
     mimeType: uploaded.originMimeType ?? uploaded.mimeType,
-    raw: data,
   };
 }

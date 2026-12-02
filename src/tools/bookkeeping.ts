@@ -267,9 +267,9 @@ export const bookkeepingTools = {
         voucherPosDelete: p.positions?.length && pos.length ? pos.map((x: any) => ({ id: Number(x.id), objectName: "VoucherPos" })) : null,
         ...(filename ? { filename } : {}),
       };
-      const r = await sev("POST", "/Voucher/Factory/saveVoucher", { body });
+      await sev("POST", "/Voucher/Factory/saveVoucher", { body });
       const saved = await loadVoucher(p.voucherId);
-      return { ergebnis: "gespeichert", beleg: compactVoucher(saved.v, saved.pos), raw: r?.objects ? undefined : r };
+      return { ergebnis: "gespeichert", beleg: compactVoucher(saved.v, saved.pos) };
     },
   },
 
