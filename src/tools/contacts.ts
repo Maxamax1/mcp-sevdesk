@@ -131,4 +131,87 @@ export const contactTools = {
       return data ?? { success: true };
     },
   },
+
+  list_countries: {
+    description:
+      "Länder (StaticCountry) mit IDs auflisten – für create_contact_address.countryId (z. B. Irland für EU-Ausland/Reverse Charge).",
+    inputSchema: z.object({
+      search: z.string().optional().describe("Filter nach Name, z. B. 'Irland', 'Ireland', 'USA'"),
+    }),
+    handler: async (client: SevdeskClient, params: { search?: string }) => {
+      const r = await client.request("GET", "/StaticCountry");
+      let list: any[] = r?.objects ?? [];
+      if (params.search) {
+        const q = params.search.toLowerCase();
+        list = list.filter((c) => {
+          const hay = `${c.name ?? ""} ${c.nameEn ?? ""} ${c.code ?? ""} ${c.translatedName ?? ""}`.toLowerCase();
+          return hay.includes(q);
+        });
+      }
+      return list.slice(0, 100).map((c) => ({
+        id: Number(c.id),
+        name: c.name ?? c.translatedName ?? c.nameEn,
+        code: c.code ?? null,
+      }));
+    },
+  },
+
+  create_contact_address: {
+    description:
+      "Adresse inkl. Land für einen Kontakt anlegen. Wichtig für Reverse Charge / EU-Ausland: Lieferanten-Kontakt braucht das richtige Land (z. B. Irland), sonst zeigt die Beleg-UI oft Deutschland.",
+    inputSchema: z.object({
+      contactId: z.number().describe("ID des Kontakts"),
+      countryId: z.number().describe("StaticCountry-ID (list_countries), z. B. Irland"),
+      street: z.string().optional().describe("Straße und Hausnummer"),
+      zip: z.string().optional().describe("PLZ"),
+      city: z.string().optional().describe("Ort"),
+      name: z.string().optional().describe("Optionaler Adressname (Abteilung, c/o)"),
+      categoryId: z
+        .number()
+        .optional()
+        .describe("Adress-Kategorie-ID (Category objectType=ContactAddress); leer = sevdesk-Standard"),
+    }),
+    handler: async (
+      client: SevdeskClient,
+      params: {
+        contactId: number;
+        countryId: number;
+        street?: string;
+        zip?: string;
+        city?: string;
+        name?: string;
+        categoryId?: number;
+      },
+    ) => {
+      const body: any = {
+        contact: { id: params.contactId, objectName: "Contact" },
+        country: { id: params.countryId, objectName: "StaticCountry" },
+        street: params.street,
+        zip: params.zip,
+        city: params.city,
+        name: params.name,
+      };
+      if (params.categoryId !== undefined) {
+        body.category = { id: params.categoryId, objectName: "Category" };
+      }
+      const { data, error } = await client.POST("/ContactAddress", { body });
+      if (error) throw new Error(JSON.stringify(error));
+      return data;
+    },
+  },
+
+  list_contact_addresses: {
+    description: "Adressen eines Kontakts auflisten (inkl. Land) – prüfen, ob EU-/Ausland korrekt gesetzt ist.",
+    inputSchema: z.object({
+      contactId: z.number().describe("ID des Kontakts"),
+    }),
+    handler: async (client: SevdeskClient, params: { contactId: number }) => {
+      return client.request("GET", "/ContactAddress", {
+        query: {
+          "contact[id]": params.contactId,
+          "contact[objectName]": "Contact",
+        },
+      });
+    },
+  },
 };

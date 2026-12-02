@@ -123,6 +123,34 @@ export const voucherTools = {
     },
   },
 
+  delete_voucher: {
+    description:
+      "Beleg-Entwurf löschen (nur Status 50). Für Duplikate, die fälschlich angelegt wurden. Freigegebene/bezahlte Belege zuerst mit reset_voucher_to_* auf Entwurf setzen – Zahlungen gehen dabei verloren.",
+    inputSchema: z.object({
+      voucherId: z.number().describe("ID des zu löschenden Beleg-Entwurfs"),
+    }),
+    handler: async (client: SevdeskClient, params: { voucherId: number }) => {
+      const voucherRes = await client.GET("/Voucher/{voucherId}", {
+        params: { path: { voucherId: params.voucherId } },
+      });
+      if (voucherRes.error) throw new Error(JSON.stringify(voucherRes.error));
+      const existing =
+        (voucherRes.data as any)?.objects?.[0] ?? (voucherRes.data as any)?.objects;
+      if (!existing) throw new Error(`Beleg ${params.voucherId} nicht gefunden`);
+      if (String(existing.status) !== "50") {
+        throw new Error(
+          `Beleg ${params.voucherId} ist kein Entwurf (Status ${existing.status}). Nur Entwürfe löschbar – ggf. zuerst reset_voucher_to_open / reset_voucher_to_draft.`,
+        );
+      }
+      await client.request("DELETE", `/Voucher/${params.voucherId}`);
+      return {
+        ergebnis: "gelöscht",
+        voucherId: params.voucherId,
+        belegnummer: existing.description ?? null,
+      };
+    },
+  },
+
   upload_voucher_file: {
     description:
       "PDF/Bild/XML für einen Beleg hochladen (multipart). Bevorzugt fileUrl oder filePath statt Base64 (große PDFs passen sonst nicht in den Tool-Aufruf). Mit voucherId an Entwurf anhängen; sonst nur Temp-Upload. Für freigegebene/bezahlte Belege vorher reset_voucher_to_draft.",

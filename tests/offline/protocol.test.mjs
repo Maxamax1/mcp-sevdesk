@@ -26,6 +26,9 @@ const cases = [
   ['create_contact', { name: 'Fixture', categoryId: 3 }, 'POST', '/Contact'],
   ['update_contact', { contactId: 1, name: 'Updated' }, 'PUT', '/Contact/1'],
   ['delete_contact', { contactId: 1 }, 'DELETE', '/Contact/1'],
+  ['list_countries', { search: 'Ireland' }, 'GET', '/StaticCountry'],
+  ['create_contact_address', { contactId: 1, countryId: 2, city: 'Dublin' }, 'POST', '/ContactAddress'],
+  ['list_contact_addresses', { contactId: 1 }, 'GET', '/ContactAddress'],
   ['list_invoices', { status: '200' }, 'GET', '/Invoice'],
   ['get_invoice', { invoiceId: 1 }, 'GET', '/Invoice/1'],
   ['get_invoice_pdf', { invoiceId: 1, preventSendBy: true }, 'GET', '/Invoice/1/getPdf'],
@@ -42,6 +45,7 @@ const cases = [
   ['upload_voucher_file_from_onedrive', { voucherId: 1, driveId: 'drive-fixture', itemId: 'item-fixture', fileName: 'beleg.pdf' }, 'POST', '/Voucher/Factory/uploadTempFile'],
   ['reset_voucher_to_open', { voucherId: 1 }, 'PUT', '/Voucher/1/resetToOpen'],
   ['reset_voucher_to_draft', { voucherId: 1 }, 'PUT', '/Voucher/1/resetToDraft'],
+  ['delete_voucher', { voucherId: 1 }, 'DELETE', '/Voucher/1'],
   ['list_check_accounts', {}, 'GET', '/CheckAccount'],
   ['get_check_account', { checkAccountId: 1 }, 'GET', '/CheckAccount/1'],
   ['get_check_account_balance', { checkAccountId: 1, date: '1700000000' }, 'GET', '/CheckAccount/1/getBalanceAtDate'],
@@ -144,6 +148,15 @@ test('all tools preserve discovery and authenticated HTTP dispatch after the Zod
     if (name === 'reset_voucher_to_open' || name === 'reset_voucher_to_draft') {
       assert.equal(result.voucherId, 1);
       assert.match(result.ergebnis, /zurückgesetzt/);
+      continue;
+    }
+    if (name === 'delete_voucher') {
+      assert.equal(result.ergebnis, 'gelöscht');
+      assert.equal(result.voucherId, 1);
+      continue;
+    }
+    if (name === 'list_countries') {
+      assert.ok(Array.isArray(result), name);
       continue;
     }
     assert.equal(result.method, method, name);

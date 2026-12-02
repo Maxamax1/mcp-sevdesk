@@ -72,8 +72,16 @@ const positionSchema = z.object({
 type Position = z.infer<typeof positionSchema>;
 
 const voucherFields = {
-  supplierName: z.string().optional().describe("Lieferant als Freitext (wenn kein Kontakt existiert)"),
-  supplierContactId: z.number().optional().describe("Lieferant als sevdesk-Kontakt-ID (bevorzugt, falls vorhanden)"),
+  supplierName: z
+    .string()
+    .optional()
+    .describe("Lieferant als Freitext – nur wenn kein Kontakt. Bei Reverse Charge (12/13/14) vermeiden: UI zeigt sonst oft Deutschland."),
+  supplierContactId: z
+    .number()
+    .optional()
+    .describe(
+      "Lieferant als Kontakt-ID (bevorzugt). Für EU-Ausland/RC Steuerregel 14: Kontaktadresse mit EU-Land setzen (list_countries + create_contact_address), z. B. Irland.",
+    ),
   voucherDate: z.string().optional().describe("Belegdatum YYYY-MM-DD"),
   deliveryDate: z.string().optional().describe("Leistungsdatum YYYY-MM-DD (Standard: Belegdatum)"),
   paymentDeadline: z.string().optional().describe("Fälligkeit YYYY-MM-DD"),
@@ -81,7 +89,9 @@ const voucherFields = {
   taxRuleId: z
     .number()
     .optional()
-    .describe("Steuerregel-ID aus allowedTaxRules des gewählten Kontos (z. B. 9 = Vorsteuerabziehbare Aufwendungen, 12 = Reverse Charge Ausland)"),
+    .describe(
+      "Steuerregel-ID aus list_booking_accounts. Ausgaben: 9=Vorsteuer DE, 8=IG Erwerb, 10=ohne Vorsteuer, 12=RC §13b Abs.2, 13=RC ohne Vorsteuer, 14=RC §13b Abs.1 EU (= EU-Ausland in der UI). Für 12/13/14 Lieferanten-Kontakt mit korrektem Land nutzen (create_contact_address), nicht nur Freitext – sonst zeigt die UI oft Deutschland.",
+    ),
   creditDebit: z.enum(["C", "D"]).optional().describe("C = Ausgabe/Eingangsrechnung (Standard), D = Einnahme"),
   currency: z.string().optional().describe("Währung, Standard EUR"),
   amountsAre: z.enum(["gross", "net"]).optional().describe("Positionsbeträge sind brutto (Standard) oder netto"),
@@ -144,17 +154,21 @@ function compactVoucher(v: any, pos: any[] = []) {
   if (!v.supplier && !v.supplierName && !v.supplierNameAtSave) missing.push("Lieferant");
   if (!v.voucherDate) missing.push("Belegdatum");
   if (!v.document) missing.push("Belegdatei");
+  const taxRuleId = v.taxRule?.id != null ? Number(v.taxRule.id) : null;
+  const reverseCharge = taxRuleId != null && [12, 13, 14].includes(taxRuleId);
+  const onlyFreitextSupplier = !v.supplier && Boolean(v.supplierName || v.supplierNameAtSave);
   return {
     id: Number(v.id),
     status: { "50": "Entwurf", "100": "offen", "1000": "bezahlt" }[String(v.status)] ?? v.status,
     art: v.creditDebit === "D" ? "Einnahme" : "Ausgabe",
     belegdatum: isoDay(v.voucherDate),
     lieferant: v.supplierName ?? v.supplierNameAtSave ?? (v.supplier ? `Kontakt ${v.supplier.id}` : null),
+    lieferantKontaktId: v.supplier?.id != null ? Number(v.supplier.id) : null,
     belegnummer: v.description,
     brutto: Number(v.sumGross),
     netto: Number(v.sumNet),
     waehrung: v.currency,
-    steuerregel: v.taxRule?.id ?? null,
+    steuerregel: taxRuleId,
     hatDatei: Boolean(v.document),
     angelegt: isoDay(v.create),
     positionen: pos.map((p) => ({
@@ -164,6 +178,12 @@ function compactVoucher(v: any, pos: any[] = []) {
       text: p.comment,
     })),
     fehlt: missing,
+    ...(reverseCharge && onlyFreitextSupplier
+      ? {
+          hinweis:
+            "Reverse-Charge ohne Lieferanten-Kontakt: In der UI oft „Deutschland“. Kontakt mit EU-/Ausland-Adresse anlegen (create_contact_address) und als supplierContactId setzen; Regel 14 = EU-Ausland.",
+        }
+      : {}),
   };
 }
 

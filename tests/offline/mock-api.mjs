@@ -119,5 +119,17 @@ globalThis.fetch = async (input, init) => {
   if (path === '/Voucher/Factory/uploadTempFile' && request.method === 'POST') {
     return Response.json({ ...data, objects: { filename: 'temp-fixture.pdf' } });
   }
+  if (path === '/StaticCountry' && request.method === 'GET') {
+    return Response.json({
+      ...data,
+      objects: [
+        { id: 1, name: 'Deutschland', code: 'DE' },
+        { id: 2, name: 'Irland', nameEn: 'Ireland', code: 'IE' },
+      ],
+    });
+  }
+  if (/^\/Voucher\/\d+$/.test(path) && request.method === 'DELETE') {
+    return Response.json({ ...data, objects: null });
+  }
   return Response.json(data);
 };

@@ -80,6 +80,9 @@ SEVDESK_API_TOKEN="dein-token" npm start
 | `create_contact` | Neuen Kontakt erstellen |
 | `update_contact` | Kontakt aktualisieren |
 | `delete_contact` | Kontakt löschen |
+| `list_countries` | Länder (StaticCountry) für Adressen |
+| `create_contact_address` | Kontaktadresse inkl. Land anlegen (EU-Ausland/RC) |
+| `list_contact_addresses` | Adressen eines Kontakts auflisten |
 
 ### Rechnungen
 
@@ -114,6 +117,7 @@ SEVDESK_API_TOKEN="dein-token" npm start
 | `get_voucher` | Einzelnen Beleg abrufen |
 | `book_voucher` | Beleg als bezahlt buchen |
 | `get_voucher_positions` | Belegpositionen abrufen |
+| `delete_voucher` | Beleg-Entwurf löschen (z. B. Duplikate) |
 | `upload_voucher_file` | PDF/Bild/XML hochladen (`fileUrl` / `filePath` / Base64); optional an Entwurf anhängen |
 | `upload_voucher_file_from_url` | Datei von HTTPS-URL laden und an Beleg-Entwurf anhängen (große PDFs) |
 | `upload_voucher_file_from_onedrive` | Private OneDrive-/SharePoint-Datei per Graph (`driveId` + `itemId`) anhängen |
@@ -131,6 +135,8 @@ Große Beleg-PDFs bitte **nicht** als Base64 übergeben. Bevorzugt:
 2. oder öffentlichen HTTPS-Link → `upload_voucher_file_from_url` / `fileUrl`
 
 Dateien lassen sich API-seitig nur an **Entwürfe** anhängen; freigegebene/bezahlte Belege zuerst mit `reset_voucher_to_*` zurücksetzen.
+
+**Reverse Charge / EU-Ausland:** Steuerregel **14** = RC §13b Abs. 1 EU. Lieferanten als Kontakt mit korrektem Land anlegen (`list_countries` → `create_contact_address`), nicht nur als Freitext – sonst zeigt die sevdesk-UI oft „Deutschland“.
 
 ### Bankkonten
 
